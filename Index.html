@@ -1,0 +1,1106 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Кубики</title>
+<meta name="description" content="Браузерная аркада на три минуты: правила меняются на ходу, а игра не всегда говорит правду.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Rubik+Mono+One&display=swap">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<style>
+/* Layout: one-screen "form". Header strip (rule number, rule text, lives, score) above a graph-paper arena, a narrator line below. Screens and dialogs sit on top of the arena. */
+:root{
+  --paper:#F5F7FB;
+  --grid:#D3DDEE;
+  --ink:#0F1A3A;
+  --blue:#2D5BFF;
+  --orange:#FF5B1F;
+  --mute:#566282;
+  --panel:#FFFFFF;
+  --display:'Rubik Mono One','Arial Black',Impact,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{
+  background:var(--paper);color:var(--ink);font-family:var(--mono);font-size:14px;line-height:1.45;
+  padding-block:12px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  overflow:hidden;
+}
+#app{height:100%;max-width:1000px;margin:0 auto;display:flex;flex-direction:column;gap:10px;min-height:0}
+
+#bar{position:relative;display:flex;align-items:stretch;border:2px solid var(--ink);background:var(--panel);flex:none}
+#ruleNo{background:var(--ink);color:#fff;font-family:var(--display);font-size:12px;padding:10px 12px;display:flex;align-items:center;white-space:nowrap}
+#ruleText{flex:1;min-width:0;padding:8px 12px;display:flex;align-items:center;font-weight:500;font-size:14px}
+#stats{display:flex;align-items:center;gap:14px;padding:0 12px;border-left:2px solid var(--ink)}
+#lives{display:flex;gap:5px}
+.life{width:14px;height:14px;border:2px solid var(--ink);background:var(--ink)}
+.life.off{background:transparent}
+#score{font-family:var(--display);font-size:18px;min-width:2ch;text-align:right;font-variant-numeric:tabular-nums}
+#prog{position:absolute;left:0;bottom:0;height:4px;width:0;background:var(--orange)}
+
+#arena{position:relative;flex:1;min-height:0;border:2px solid var(--ink);background:var(--paper);overflow:hidden}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+
+#voice{flex:none;display:flex;align-items:center;gap:10px;min-height:34px}
+#voice .who{background:var(--orange);color:var(--ink);font-family:var(--display);font-size:10px;padding:5px 7px;flex:none}
+#line{flex:1;min-width:0;font-size:14px;font-weight:500}
+.btn{font:inherit;font-weight:600;color:var(--ink);background:var(--panel);border:2px solid var(--ink);padding:9px 16px;cursor:pointer;box-shadow:4px 4px 0 var(--ink);transition:transform .08s,box-shadow .08s}
+.btn:hover{transform:translate(2px,2px);box-shadow:2px 2px 0 var(--ink)}
+.btn:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+.btn.main{background:var(--blue);color:#fff}
+.btn:focus-visible{outline:3px solid var(--orange);outline-offset:3px}
+.btn.small{padding:4px 8px;font-size:12px;box-shadow:2px 2px 0 var(--ink);flex:none}
+
+.screen{position:absolute;inset:0;display:flex;padding:16px;background:rgba(245,247,251,.94);overflow:auto;z-index:5}
+.card{width:min(560px,100%);margin:auto;display:flex;flex-direction:column;gap:14px}
+h1{font-family:var(--display);font-weight:400;font-size:clamp(32px,9vw,62px);line-height:1;margin:0;letter-spacing:-.02em}
+h2{font-family:var(--display);font-weight:400;font-size:clamp(20px,5vw,30px);line-height:1.15;margin:0}
+.card p{margin:0}
+.dim{color:var(--mute)}
+.legend{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.dot{width:16px;height:16px;border-radius:50%;background:var(--blue);display:inline-block}
+.dia{width:15px;height:15px;background:var(--orange);border:2px solid var(--ink);transform:rotate(45deg);display:inline-block}
+
+.log{width:100%;border-collapse:collapse;font-size:13px}
+.log th{text-align:left;font-weight:600;color:var(--mute);border-bottom:2px solid var(--ink);padding:4px 6px}
+.log td{padding:4px 6px;border-bottom:1px solid var(--grid)}
+.log td:last-child,.log th:last-child{text-align:right}
+.logwrap{max-height:30vh;overflow:auto;border:2px solid var(--ink);background:var(--panel)}
+.big{font-family:var(--display);font-size:clamp(26px,7vw,40px)}
+
+/* fake system dialog */
+.win{width:min(440px,100%);margin:auto;background:#fff;border:2px solid var(--ink);box-shadow:8px 8px 0 var(--ink)}
+.win .tb{background:var(--ink);color:#fff;padding:5px 10px;font-size:12px;font-weight:600}
+.win .bd{padding:18px;display:flex;gap:14px;align-items:flex-start}
+.win .ic{flex:none;width:38px;height:38px;border-radius:50%;background:var(--orange);color:#fff;font-family:var(--display);display:flex;align-items:center;justify-content:center;font-size:18px}
+.win .tx{display:flex;flex-direction:column;gap:6px;min-width:0}
+.win .bt{display:flex;gap:12px;justify-content:flex-end;padding:0 18px 18px;flex-wrap:wrap;position:relative;min-height:62px}
+.wbar{height:12px;border:2px solid var(--ink);margin:0 18px 18px;background:#fff}
+.wbar i{display:block;height:100%;width:0;background:var(--blue)}
+#cClose{transition:transform .18s cubic-bezier(.3,1.6,.5,1)}
+
+.picks{display:flex;flex-direction:column;gap:12px}
+.picks .btn{text-align:left;padding:12px 14px}
+
+@media (max-width:520px){
+  #ruleNo{font-size:10px;padding:8px}
+  #ruleText{font-size:12px;padding:6px 8px}
+  #stats{gap:8px;padding:0 8px}
+  #score{font-size:15px}
+  #voice .who{display:none}
+  #line{font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){.btn,#cClose{transition:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="bar">
+    <div id="ruleNo">ПРАВИЛО 1</div>
+    <div id="ruleText">Собирай круги. Избегай ромбов.</div>
+    <div id="stats"><div id="lives" aria-label="Жизни"></div><div id="score" aria-label="Очки">0</div></div>
+    <div id="prog"></div>
+  </header>
+
+  <main id="arena">
+    <canvas id="cv" aria-label="Игровое поле"></canvas>
+
+    <section class="screen" id="sMenu">
+      <div class="card">
+        <h1>ПРАВИЛА</h1>
+        <p>Сначала тебе скажут, что собирать и чего бояться. Потом передумают. Порядок, цвета, формы и сами правила каждый раз другие.</p>
+        <p class="dim">Мышь, палец или стрелки/WASD. Заучивать бесполезно.</p>
+        <div><button class="btn main" id="bStart" type="button">Начать</button></div>
+        <p class="dim" id="best"></p>
+      </div>
+    </section>
+
+    <section class="screen" id="sCrash" hidden>
+      <div class="win" role="alertdialog" aria-labelledby="cTitle">
+        <div class="tb" id="cTitle">Правила — не отвечает</div>
+        <div class="bd">
+          <div class="ic">!</div>
+          <div class="tx"><b id="cMsg">Программа перестала отвечать.</b><span class="dim" id="cSub">Закрыть её или подождать? Код: ПРАВИЛО_5</span></div>
+        </div>
+        <div class="wbar" id="cBar" hidden><i></i></div>
+        <div class="bt" id="cBtns">
+          <button class="btn small" id="cWait" type="button">Ждать</button>
+          <button class="btn small" id="cClose" type="button">Закрыть программу</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="sChoice" hidden>
+      <div class="card">
+        <h2>Правило 9. Выбери правило сам.</h2>
+        <p class="dim">Одно из трёх. Я не буду мешать.</p>
+        <div class="picks">
+          <button class="btn" type="button" data-pick="1">Меньше света</button>
+          <button class="btn" type="button" data-pick="2">Быстрее</button>
+          <button class="btn" type="button" data-pick="3">Больше охотников</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="sOver" hidden>
+      <div class="card">
+        <h2 id="rTitle">Конец</h2>
+        <p id="rLine"></p>
+        <div class="big" id="rScore"></div>
+        <div class="logwrap"><table class="log"><thead><tr><th>№</th><th>Правило</th><th>Касаний</th></tr></thead><tbody id="rRows"></tbody></table></div>
+        <p class="dim" id="rBest"></p>
+        <p id="rTwist"></p>
+        <div><button class="btn main" id="bAgain" type="button">Ещё раз</button></div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="voice">
+    <span class="who">ГОЛОС</span>
+    <span id="line"></span>
+    <button class="btn small" id="bMute" type="button">звук: вкл</button>
+  </footer>
+</div>
+
+<script>
+'use strict';
+(function(){
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), arena = $('arena');
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rnd = () => Math.random();
+const pick = a => a[Math.floor(rnd() * a.length)];
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const cs = getComputedStyle(document.documentElement);
+const tok = (n, d) => (cs.getPropertyValue(n).trim() || d);
+const C = {
+  paper: tok('--paper', '#F5F7FB'), grid: tok('--grid', '#D3DDEE'), ink: tok('--ink', '#0F1A3A'),
+  blue: tok('--blue', '#2D5BFF'), orange: tok('--orange', '#FF5B1F'), gold: '#FFC400', mark: '#B3C1DE'
+};
+const PALS = [['#2D5BFF', '#FF5B1F'], ['#0E9F6E', '#E6007E'], ['#8A2BE2', '#00A3A3'], ['#D81B60', '#2D5BFF']];
+const CORNERS = ['левый верхний', 'правый верхний', 'левый нижний', 'правый нижний'];
+let W = 600, H = 400;
+
+/* ---------- audio ---------- */
+let AC = null, master = null, muted = false;
+function audioInit() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  try {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return;
+    AC = new Ctor();
+    master = AC.createGain();
+    master.gain.value = muted ? 0 : 0.14;
+    master.connect(AC.destination);
+  } catch (e) { AC = null; }
+}
+function tone(f0, dur, type, vol, f1, delay) {
+  if (!AC) return;
+  try {
+    const t = AC.currentTime + (delay || 0);
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'square';
+    o.frequency.setValueAtTime(f0, t);
+    if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(vol || 0.5, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.03);
+  } catch (e) {}
+}
+const arp = (fs, dur, type, vol, step) => fs.forEach((f, i) => tone(f, dur, type, vol, null, i * step));
+const sfx = {
+  good() { tone(620, .09, 'square', .45, 980); },
+  bad() { tone(180, .32, 'sawtooth', .7, 50); },
+  rule() { arp([392, 523, 659], .12, 'triangle', .6, .08); },
+  secret() { arp([523, 659, 784, 1046], .14, 'square', .4, .09); },
+  gold() { arp([784, 988, 1175, 1568], .1, 'triangle', .5, .06); },
+  crash() { tone(300, .7, 'sawtooth', .6, 40); tone(150, .7, 'square', .4, 30, .05); },
+  tick() { tone(900, .04, 'square', .25); },
+  dodge() { tone(500, .08, 'square', .4, 1200); },
+  ping() { tone(900, .5, 'sine', .5, 300); },
+  boss() { tone(110, .25, 'sawtooth', .5, 70); },
+  win() { arp([523, 659, 784, 1046, 1318], .2, 'triangle', .6, .11); },
+  lose() { arp([400, 330, 260, 200], .22, 'sawtooth', .45, .13); }
+};
+
+/* ---------- rule pool ---------- */
+// {c} {d}: names of the two shapes (nominative plural), {C} {D}: genitive plural, {N}: number of rules in this run
+const POOL = {
+  base: { text: 'Собирай {c}. Избегай {D}.', dur: 14, good: 'c', bad: 'd',
+    lines: ['Привет. Начнём с простого.', 'Здравствуй. Правило простое. Пока.', 'Добро пожаловать. Без подвохов. Почти.'] },
+  inv: { text: 'Теперь наоборот: {c} — яд, {d} — еда.', dur: 14, good: 'd', bad: 'c', mut: 1,
+    lines: ['Правило сменилось. Фигуры те же. Думай.', 'Наоборот. Рефлексы тут не помогут.', 'Смена. Не смотри на цвет, читай правило.'] },
+  still: { text: 'Замри. Очки идут, пока ты стоишь.', dur: 11, still: true,
+    lines: ['Замри. Они не опасны. Просто стой.', 'Не двигайся. Это сложнее, чем кажется.'] },
+  mirror: { text: 'Управление отражено. {c} — еда.', dur: 14, mirror: true, good: 'c', bad: 'd', mut: 1,
+    lines: ['Лево — это право. Привыкай.', 'Всё зеркально. Мозг, держись.'] },
+  crash: { text: 'Программа не отвечает.', crash: true, lines: [] },
+  magnet: { text: 'Всё липнет к тебе. {c} — еда, {d} — яд.', dur: 13, magnet: true, good: 'c', bad: 'd', rate: 1.1, mut: 1,
+    lines: ['Притяжение. Тебя все любят. К сожалению.', 'Магнит включён. Беги от лишнего.'] },
+  hunter: { text: 'Бойся квадрата. {c} — еда.', dur: 14, good: 'c', bad: 'h', hunters: 1, noD: true, mut: 1,
+    lines: ['Теперь у меня есть руки.', 'Квадрат идёт за тобой. Не останавливайся.'] },
+  lie: { text: 'Собирай {c}. Избегай {D}. Без подвохов.', dur: 14, good: 'd', bad: 'c', lie: true, mut: 1,
+    lines: ['Всё как в начале. Честно.', 'Повторяю правило. Слово в слово.'] },
+  dark: { text: 'Выключили свет. {c} — еда, {d} — яд.', dur: 14, good: 'c', bad: 'd', dark: 150, mut: 1,
+    lines: ['Выключаю свет.', 'Темно. Зато романтично.'] },
+  choice: { text: 'Ты выбрал. Вернее, не ты.', dur: 16, choice: true, good: 'c', bad: 'dh', hunters: 2, dark: 95, speed: 1.4, rate: 1.3, lines: [] },
+  all: { text: 'Всё полезно. Хватай что хочешь.', dur: 9, all: true, rate: 1.8,
+    lines: ['Расслабься. Вот так. Не привыкай.', 'Подарок. Пользуйся, пока дают.'] },
+  ice: { text: 'Лёд. Ты скользишь. {c} — еда, {d} — яд.', dur: 14, ice: true, good: 'c', bad: 'd', mut: 1,
+    lines: ['Каток открыт. Тормозов нет.', 'Лёд. Подумай о траектории заранее.'] },
+  lag: { text: 'Лаг. Ты видишь своё прошлое. {c} — еда.', dur: 14, lag: true, good: 'c', bad: 'd', mut: 1,
+    lines: ['Связь плохая. Ты движешься с опозданием.', 'Лаг. Думай на полсекунды вперёд.'] },
+  clone: { text: 'Двойник. Его касания считаются тоже. {c} — еда.', dur: 14, clone: true, good: 'c', bad: 'd', mut: 1,
+    lines: ['У тебя появилась тень. Она всё повторяет наоборот.', 'Двойник. Следи за обоими.'] },
+  sonar: { text: 'Эхолот. Всё скрыто. Пробел или клик. {c} — еда.', dur: 18, sonar: true, good: 'c', bad: 'd',
+    lines: ['Ничего не видно. Нажми пробел или кликни.', 'Эхолот. Один импульс — одна секунда зрения.'] },
+  rain: { text: 'Ливень. Всё падает сверху. {c} — еда.', dur: 14, rain: true, good: 'c', bad: 'd', mut: 1,
+    lines: ['Ливень. Зонтик не выдан.', 'Всё сверху. Не стой на месте.'] },
+  grow: { text: 'Ты растёшь с каждым {c}. {D} — яд.', dur: 14, grow: true, good: 'c', bad: 'd', mut: 1,
+    lines: ['Чем больше съешь, тем больше станешь.', 'Рост. Это не комплимент.'] },
+  flip: { text: 'Роли меняются сами. {c} — еда, {d} — яд.', dur: 18, flip: true, good: 'c', bad: 'd',
+    lines: ['Правило будет меняться. Следи за верхней строкой.', 'Смена ролей по таймеру. Я не буду предупреждать.'] },
+  boss: { text: 'Босс. Ранят его только {c}. {D} — яд.', dur: 24, boss: true, good: 'c', bad: 'd', noD: true,
+    lines: ['Знакомься. Это Папа.', 'Босс. Каждый раз он стреляет по-разному.'] },
+  lose: { text: 'Чтобы победить, проиграй. Лови {d}.', dur: 30, lose: true, flee: true, noC: true, bad: 'd',
+    lines: ['Правило {N}. Победа — это поражение. {d} — твои.'] }
+};
+const MUTS = [
+  { w: 'быстро', n: 'БЫСТРО', speed: 1.45 },
+  { w: 'густо', n: 'ГУСТО', rate: 1.7, cap: 6 },
+  { w: 'крупно', n: 'КРУПНО', rscale: 1.5 },
+  { w: 'мелко', n: 'МЕЛКО', rscale: .65 }
+];
+const GOLD = [
+  { n: 'Золото: замедление на 6 секунд.', f() { S.slow = 6; } },
+  { n: 'Золото: щит на 6 секунд.', f() { S.shield = 6; } },
+  { n: 'Золото: жизнь +1.', f() { S.lives = Math.min(4, S.lives + 1); updateLives(); } },
+  { n: 'Золото: очки ×2 на 8 секунд.', f() { S.dbl = 8; } }
+];
+
+/* ---------- state ---------- */
+let NM = { c: 'круги', d: 'ромбы', C: 'кругов', D: 'ромбов' };
+const S = {
+  mode: 'menu', t: 0, clock: 0, ruleIdx: 0, rule: null, rules: [], ruleT: 0, lives: 3, score: 0, inv: 0, shake: 0,
+  items: [], hunters: [], parts: [], pops: [], boss: null,
+  px: 300, py: 200, tx: 300, ty: 200, rx: 300, ry: 200, vx: 0, vy: 0, cx: 0, cy: 0, pr: 10, hist: [],
+  spd: 0, moveBad: 0, stillAcc: 0, spawnT: 0, cornerT: 0, secret: false, corner: 0, swap: false,
+  closeTries: 0, picked: 0, log: [], flags: {}, hitOnce: false, lastSay: -9, endKind: '',
+  combo: 0, lastGood: -9, gift: false, voiceClicks: 0,
+  slow: 0, shield: 0, dbl: 0, ping: null, pingId: 0, lastPing: -9, flipState: false, flipT: 0
+};
+const fill = t => t.replace(/\{(c|d|C|D|N)\}/g, (m, k) => k === 'N' ? S.rules.length : NM[k])
+  .replace(/(^|[.!?]\s+)([а-яёa-z])/g, (m, a, b) => a + b.toUpperCase());
+const ruleText = r => fill(r.text) + (r.mutName ? ' [' + r.mutName + ']' : '');
+
+function instantiate(id, i) {
+  const r = Object.assign({ id }, POOL[id]);
+  if (r.dur) r.dur = Math.round(r.dur * (.85 + rnd() * .4));
+  if (id === 'hunter') r.hunters = 1 + (rnd() < .4 ? 1 : 0);
+  if (id === 'dark') r.dark = 110 + Math.floor(rnd() * 60);
+  if (id === 'boss') r.hp = 6 + Math.floor(rnd() * 4);
+  if (id === 'flip') r.flipGap = 3 + rnd() * 1.5;
+  if (r.mut && i > 0 && rnd() < .5) {
+    const m = pick(MUTS);
+    r.mutName = m.n; r.mutWord = m.w;
+    r.speed = (r.speed || 1) * (m.speed || 1); r.rate = (r.rate || 1) * (m.rate || 1);
+    r.rscale = m.rscale || 1; r.cap = m.cap || 0;
+  }
+  return r;
+}
+function makeRun() {
+  const pal = pick(PALS);
+  C.blue = pal[0]; C.orange = pal[1];
+  S.swap = rnd() < .5;
+  NM = S.swap ? { c: 'ромбы', d: 'круги', C: 'ромбов', D: 'кругов' } : { c: 'круги', d: 'ромбы', C: 'кругов', D: 'ромбов' };
+  S.corner = Math.floor(rnd() * 4);
+  const ids = shuffle(Object.keys(POOL).filter(k => k !== 'base' && k !== 'lose'));
+  const order = ['base'].concat(ids.slice(0, 8 + Math.floor(rnd() * 3)), ['lose']);
+  S.rules = order.map(instantiate);
+}
+function cornerXY() { return { x: S.corner % 2 ? W : 0, y: S.corner > 1 ? H : 0 }; }
+function roles() {
+  const r = S.rule;
+  if (r.flip && S.flipState) return { good: 'd', bad: 'c' };
+  return { good: r.good || '', bad: r.bad || '' };
+}
+function flipText() { return fill(S.flipState ? 'Сейчас: {d} — еда, {c} — яд.' : 'Сейчас: {c} — еда, {d} — яд.'); }
+
+function resize() {
+  const w = arena.clientWidth, h = arena.clientHeight;
+  if (!w || !h) return;
+  W = w; H = h;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  S.rx = clamp(S.rx, 0, W); S.ry = clamp(S.ry, 0, H);
+  S.px = clamp(S.px, 0, W); S.py = clamp(S.py, 0, H);
+  applyRaw();
+}
+function applyRaw() {
+  const m = S.rule && S.rule.mirror;
+  S.tx = m ? W - S.rx : S.rx;
+  S.ty = m ? H - S.ry : S.ry;
+}
+
+/* ---------- narrator and header ---------- */
+let sayTimer = null;
+function say(txt) {
+  clearInterval(sayTimer);
+  const el = $('line');
+  S.lastSay = S.t;
+  if (!txt) { el.textContent = ''; return; }
+  let i = 0;
+  el.textContent = '';
+  sayTimer = setInterval(() => {
+    i++;
+    el.textContent = txt.slice(0, i);
+    if (i >= txt.length) clearInterval(sayTimer);
+  }, 22);
+}
+function sayMaybe(txt) { if (S.t - S.lastSay > 3) say(txt); }
+function setHeader(n, text) {
+  $('ruleNo').textContent = 'ПРАВИЛО ' + n;
+  $('ruleText').textContent = text;
+}
+function flashBar() {
+  const bar = $('bar');
+  try {
+    const end = getComputedStyle(bar).backgroundColor;
+    bar.animate([{ background: C.orange }, { background: end }], { duration: 600 });
+  } catch (e) {}
+}
+function updateLives() {
+  const n = Math.max(3, S.lives), el = $('lives');
+  el.textContent = '';
+  for (let i = 0; i < n; i++) {
+    const d = document.createElement('i');
+    d.className = 'life' + (i < S.lives ? '' : ' off');
+    el.appendChild(d);
+  }
+}
+function setScore() { $('score').textContent = S.score; }
+function addScore(n, x, y) {
+  if (n > 0 && S.dbl > 0) n *= 2;
+  S.score += n; setScore();
+  if (x != null) S.pops.push({ x, y, txt: (n > 0 ? '+' : '') + n, life: .8 });
+}
+
+/* ---------- effects ---------- */
+function burst(x, y, kind, n) {
+  const col = kind === 'c' ? C.blue : kind === 'd' ? C.orange : kind === 'g' ? C.gold : C.ink;
+  for (let i = 0; i < (n || 10); i++) {
+    const a = rnd() * TAU, s = 60 + rnd() * 190;
+    S.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: .45 + rnd() * .3, col });
+  }
+}
+function updateFx(dt) {
+  S.shake = Math.max(0, S.shake - dt);
+  for (const p of S.parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .93; p.vy *= .93; }
+  S.parts = S.parts.filter(p => p.life > 0);
+  for (const p of S.pops) { p.life -= dt; p.y -= 30 * dt; }
+  S.pops = S.pops.filter(p => p.life > 0);
+}
+
+/* ---------- spawning ---------- */
+function spawnItem() {
+  const r = S.rule, rs = r.rscale || 1;
+  let kind = rnd() < .55 ? 'c' : 'd';
+  if (r.noC || r.lose) kind = 'd'; else if (r.noD) kind = 'c';
+  if (!r.still && !r.lose && rnd() < .05 && !S.items.some(i => i.kind === 'g')) kind = 'g';
+  const rad = ({ c: 11, d: 13, g: 13 })[kind] * rs;
+  if (r.rain) {
+    S.items.push({ x: 20 + rnd() * (W - 40), y: -14, vx: 0, vy: (110 + rnd() * 140) * (r.speed || 1), kind, age: 0, life: 9, r: rad, free: true, seen: -9 });
+    return;
+  }
+  for (let k = 0; k < 14; k++) {
+    const x = 24 + rnd() * (W - 48), y = 24 + rnd() * (H - 48);
+    if (Math.hypot(x - S.px, y - S.py) < 110) continue;
+    const a = rnd() * TAU, sp = (28 + rnd() * 34) * (r.speed || 1);
+    S.items.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, kind, age: 0, life: r.lose ? 14 : 7 + rnd() * 3, r: rad, seen: -9 });
+    return;
+  }
+}
+function spawnHunter(k) {
+  const left = S.px > W / 2;
+  S.hunters.push({ x: left ? 30 : W - 30, y: k % 2 ? H - 30 : 30, vx: 0, vy: 0, warn: 2.2 + k * .4 });
+}
+function itemCap() {
+  const r = S.rule;
+  return (r.all ? 18 : r.lose ? 6 : r.still ? 10 : r.rain ? 20 : 14) + (r.cap || 0);
+}
+function spawnGap() {
+  const r = S.rule;
+  return r.lose ? 1.0 : r.still ? .5 : r.rain ? .42 : r.boss ? 1.1 : .75 / (r.rate || 1);
+}
+
+/* ---------- boss ---------- */
+function updateBoss(dt) {
+  const b = S.boss;
+  b.x = W / 2 + Math.sin(S.ruleT * .8) * W * .32; b.y = 52;
+  b.flash = Math.max(0, b.flash - dt);
+  b.shotT -= dt;
+  if (b.shotT <= 0) { b.shotT = 1.5 + rnd() * .8; fireBoss(b); }
+}
+function fireBoss(b) {
+  const pat = pick(['ring', 'aim', 'sweep']);
+  const add = (x, y, vx, vy) => S.items.push({ x, y, vx, vy, kind: 'd', age: .2, life: 12, r: 11, shot: true, seen: -9 });
+  if (pat === 'ring') {
+    const o = rnd() * TAU;
+    for (let i = 0; i < 8; i++) { const a = o + i * TAU / 8; add(b.x, b.y, Math.cos(a) * 115, Math.sin(a) * 115); }
+  } else if (pat === 'aim') {
+    const a = Math.atan2(S.py - b.y, S.px - b.x);
+    for (let i = -1; i <= 1; i++) { const q = a + i * .26; add(b.x, b.y, Math.cos(q) * 150, Math.sin(q) * 150); }
+  } else {
+    const n = 7, gap = Math.floor(rnd() * n);
+    for (let i = 0; i < n; i++) if (i !== gap) add((i + .5) * W / n, -10, 0, 125);
+  }
+  sfx.boss();
+}
+function hitBoss() {
+  const b = S.boss;
+  b.hp--; b.flash = .3; sfx.boss();
+  S.pops.push({ x: b.x, y: b.y + 38, txt: b.hp > 0 ? '−1' : 'ПОБЕЖДЁН', life: 1 });
+  if (b.hp <= 0) {
+    addScore(15, b.x, b.y + 56); burst(b.x, b.y, 'x', 40); sfx.win();
+    for (const s of S.items) if (s.shot) burst(s.x, s.y, 'd', 4);
+    S.items = S.items.filter(s => !s.shot);
+    S.boss = null; S.shake = .4;
+    say('Папа огорчён. Но не побеждён.');
+    S.ruleT = Math.max(S.ruleT, S.rule.dur - 1.5);
+  }
+}
+
+/* ---------- touches and damage ---------- */
+function hurt() {
+  if (S.inv > 0 || S.shield > 0 || S.mode !== 'play') return;
+  S.inv = S.rule.lose ? .6 : 1.4;
+  S.lives--; S.shake = .3; S.combo = 0;
+  try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
+  sfx.bad(); updateLives();
+  burst(S.px, S.py, 'x', 14);
+  if (!S.hitOnce && !S.rule.lose) { S.hitOnce = true; say('Больно? Это только начало.'); }
+  if (S.lives <= 0) end(S.rule.lose ? 'win' : 'dead');
+}
+function reveal(free) {
+  S.flags.rev = 1;
+  const t = fill('Я соврал. {c} — яд, {d} — еда.');
+  S.log[S.log.length - 1].text = 'Врал. ' + fill('{c} — яд, {d} — еда.');
+  setHeader(S.ruleIdx + 1, t);
+  flashBar(); sfx.rule();
+  say(free ? 'Я соврал. Первый раз бесплатно.' : 'Я соврал. Бывает.');
+}
+function touch(it) {
+  const r = S.rule, L = S.log[S.log.length - 1];
+  const ix = S.items.indexOf(it);
+  if (ix < 0) return;
+  S.items.splice(ix, 1);
+  L.touches++;
+  if (it.kind === 'g') {
+    L.good++; addScore(5, it.x, it.y); sfx.gold(); burst(it.x, it.y, 'g', 16);
+    const e = pick(GOLD); e.f(); say(e.n);
+    return;
+  }
+  const ro = roles();
+  const good = r.all || ro.good.indexOf(it.kind) >= 0;
+  const bad = !r.all && ro.bad.indexOf(it.kind) >= 0;
+  burst(it.x, it.y, it.kind, good ? 12 : 8);
+  if (good) {
+    L.good++;
+    S.combo = S.clock - S.lastGood < 1.6 ? S.combo + 1 : 1; S.lastGood = S.clock;
+    const mult = 1 + Math.floor((S.combo - 1) / 4);
+    addScore(mult, it.x, it.y); sfx.good();
+    if (S.combo > 1 && (S.combo - 1) % 4 === 0) S.pops.push({ x: S.px, y: S.py - 34, txt: 'КОМБО ×' + mult, life: 1.1 });
+    if (r.grow) S.pr = Math.min(36, S.pr + 1.8);
+    if (r.boss && S.boss && it.kind === 'c') hitBoss();
+  } else if (bad) {
+    L.bad++;
+    if (r.lie && !S.flags.rev) { reveal(true); return; }
+    if (r.lose) addScore(10, it.x, it.y);
+    hurt();
+  }
+}
+function hits(it) {
+  const rr = it.r + S.pr;
+  if (Math.hypot(it.x - S.px, it.y - S.py) < rr) return true;
+  return !!(S.rule.clone && Math.hypot(it.x - S.cx, it.y - S.cy) < rr);
+}
+function doPing() {
+  if (S.mode !== 'play' || !S.rule || !S.rule.sonar || S.clock - S.lastPing < 1.1) return;
+  S.lastPing = S.clock; S.flags.pinged = 1;
+  S.ping = { t: S.clock, x: S.px, y: S.py, id: ++S.pingId };
+  sfx.ping();
+}
+
+/* ---------- player movement ---------- */
+function movePlayer(dt) {
+  const r = S.rule, ox = S.px, oy = S.py;
+  let tx = S.tx, ty = S.ty;
+  if (r.lag) {
+    S.hist.push({ t: S.clock, x: tx, y: ty });
+    while (S.hist.length > 1 && S.hist[1].t < S.clock - .45) S.hist.shift();
+    tx = S.hist[0].x; ty = S.hist[0].y;
+  } else if (S.hist.length) S.hist.length = 0;
+  if (r.ice) {
+    S.vx += ((tx - S.px) * 40 - S.vx * 3) * dt;
+    S.vy += ((ty - S.py) * 40 - S.vy * 3) * dt;
+    S.px += S.vx * dt; S.py += S.vy * dt;
+    if (S.px < 0) { S.px = 0; S.vx = 0; } else if (S.px > W) { S.px = W; S.vx = 0; }
+    if (S.py < 0) { S.py = 0; S.vy = 0; } else if (S.py > H) { S.py = H; S.vy = 0; }
+  } else {
+    const k = Math.min(1, 16 * dt);
+    S.px += (tx - S.px) * k; S.py += (ty - S.py) * k;
+    S.vx = 0; S.vy = 0;
+  }
+  S.spd += (Math.hypot(S.px - ox, S.py - oy) / dt - S.spd) * Math.min(1, 8 * dt);
+}
+
+/* ---------- main update ---------- */
+function update(dt) {
+  const r = S.rule;
+  S.clock += dt; S.ruleT += dt;
+  S.inv = Math.max(0, S.inv - dt); S.shield = Math.max(0, S.shield - dt);
+  S.slow = Math.max(0, S.slow - dt); S.dbl = Math.max(0, S.dbl - dt);
+  const idt = S.slow > 0 ? dt * .5 : dt;
+
+  // keyboard moves the raw point, so mirroring applies to it as well
+  let dx = 0, dy = 0;
+  if (keys.ArrowLeft || keys.KeyA) dx--;
+  if (keys.ArrowRight || keys.KeyD) dx++;
+  if (keys.ArrowUp || keys.KeyW) dy--;
+  if (keys.ArrowDown || keys.KeyS) dy++;
+  if (dx || dy) {
+    S.rx = clamp(S.rx + dx * 340 * dt, 0, W);
+    S.ry = clamp(S.ry + dy * 340 * dt, 0, H);
+    applyRaw();
+  }
+  movePlayer(dt);
+  if (r.clone) { S.cx = W - S.px; S.cy = H - S.py; }
+
+  // secret rule 0: stay in the marked corner
+  if (!S.secret) {
+    const c = cornerXY();
+    if (Math.abs(S.px - c.x) < 62 && Math.abs(S.py - c.y) < 62) {
+      S.cornerT += dt;
+      if (S.cornerT > 2.5) {
+        S.secret = true;
+        S.lives = Math.min(4, S.lives + 1); updateLives();
+        addScore(20, S.px, S.py + (c.y ? -30 : 30));
+        sfx.secret(); burst(S.px, S.py, 'c', 16);
+        say('Правило 0 найдено. Ты внимательный. Или любишь углы.');
+      }
+    } else S.cornerT = Math.max(0, S.cornerT - dt * 2);
+  }
+
+  // role flipping
+  if (r.flip) {
+    S.flipT -= dt;
+    if (S.flipT <= 0) {
+      S.flipState = !S.flipState; S.flipT = r.flipGap * (.8 + rnd() * .5);
+      setHeader(S.ruleIdx + 1, flipText()); flashBar(); sfx.rule();
+    }
+  }
+  // sonar pulse
+  if (S.ping) {
+    const rad = (S.clock - S.ping.t) * 520;
+    for (const it of S.items) {
+      if (it.pinged !== S.ping.id && Math.hypot(it.x - S.ping.x, it.y - S.ping.y) < rad) { it.pinged = S.ping.id; it.seen = S.clock; }
+    }
+    if (rad > Math.hypot(W, H)) S.ping = null;
+  }
+  if (S.boss) updateBoss(idt);
+
+  // spawning
+  S.spawnT -= dt;
+  if (S.spawnT <= 0 && S.items.length < itemCap()) { spawnItem(); S.spawnT = spawnGap(); }
+
+  // items
+  for (const it of S.items) {
+    it.age += idt;
+    if (r.still) {
+      const ax = S.px - it.x, ay = S.py - it.y, d = Math.hypot(ax, ay) || 1;
+      it.vx += ax / d * 60 * idt; it.vy += ay / d * 60 * idt;
+      const sp = Math.hypot(it.vx, it.vy);
+      if (sp > 90) { it.vx *= 90 / sp; it.vy *= 90 / sp; }
+    }
+    if (r.magnet && !it.shot) {
+      const ax = S.px - it.x, ay = S.py - it.y, d = Math.hypot(ax, ay) || 1;
+      it.vx += ax / d * 170 * idt; it.vy += ay / d * 170 * idt;
+      const sp = Math.hypot(it.vx, it.vy);
+      if (sp > 120) { it.vx *= 120 / sp; it.vy *= 120 / sp; }
+    }
+    if (r.flee && it.kind === 'd') {
+      const ax = it.x - S.px, ay = it.y - S.py, d = Math.hypot(ax, ay) || 1;
+      if (d < 150) { const f = 1 - d / 150; it.vx += ax / d * 520 * f * idt; it.vy += ay / d * 520 * f * idt; }
+      it.vx *= 1 - .6 * idt; it.vy *= 1 - .6 * idt;
+      const sp = Math.hypot(it.vx, it.vy);
+      if (sp > 150) { it.vx *= 150 / sp; it.vy *= 150 / sp; }
+    }
+    it.x += it.vx * idt; it.y += it.vy * idt;
+    if (it.shot || it.free) {
+      if (it.y > H + 30 || it.y < -60 || it.x < -40 || it.x > W + 40) it.age = it.life + 1;
+    } else {
+      if (it.x < it.r) { it.x = it.r; it.vx = Math.abs(it.vx); }
+      if (it.x > W - it.r) { it.x = W - it.r; it.vx = -Math.abs(it.vx); }
+      if (it.y < it.r) { it.y = it.r; it.vy = Math.abs(it.vy); }
+      if (it.y > H - it.r) { it.y = H - it.r; it.vy = -Math.abs(it.vy); }
+    }
+  }
+  S.items = S.items.filter(it => it.age < it.life);
+  for (const it of S.items.slice()) {
+    if (it.age > .35 && hits(it)) {
+      touch(it);
+      if (S.mode !== 'play') return;
+    }
+  }
+
+  // hunters
+  const sp = 78 * (r.speed || 1);
+  for (const h of S.hunters) {
+    if (h.warn > 0) { h.warn -= idt; continue; }
+    const ax = S.px - h.x, ay = S.py - h.y, d = Math.hypot(ax, ay) || 1;
+    const q = Math.min(1, 3 * idt);
+    h.vx += (ax / d * sp - h.vx) * q; h.vy += (ay / d * sp - h.vy) * q;
+    h.x += h.vx * idt; h.y += h.vy * idt;
+    if (d < 13 + S.pr) { hurt(); if (S.mode !== 'play') return; }
+  }
+
+  // standing still earns points
+  if (r.still) {
+    if (S.spd < 35) {
+      S.stillAcc += dt;
+      if (S.stillAcc >= .5) { S.stillAcc -= .5; addScore(1, S.px, S.py - 20); sfx.tick(); S.log[S.log.length - 1].good++; }
+    } else S.stillAcc = Math.max(0, S.stillAcc - dt * 2);
+    if (S.ruleT > 2 && S.spd > 170) {
+      S.moveBad += dt;
+      if (S.moveBad > .5) {
+        S.moveBad = 0;
+        if (!S.flags.said) { S.flags.said = 1; say('Я сказал: замри.'); }
+        hurt();
+        if (S.mode !== 'play') return;
+      }
+    } else S.moveBad = Math.max(0, S.moveBad - dt * .6);
+  }
+
+  // timed lines
+  if (r.all && S.ruleT > 6 && !S.flags.l1) { S.flags.l1 = 1; sayMaybe('Конец скоро. Хорошо провёл время?'); }
+  if (r.lie && S.ruleT > 9 && !S.flags.rev) reveal(false);
+  if (r.sonar && S.ruleT > 4 && !S.flags.pinged && !S.flags.l1) { S.flags.l1 = 1; sayMaybe('Пробел или клик. Эхолот сам не включится.'); }
+  if (r.lose) {
+    if (S.ruleT > 8 && S.lives >= 3 && !S.flags.l1) { S.flags.l1 = 1; sayMaybe('Они убегают, да. Загони в угол.'); }
+    if (S.ruleT > 20 && S.lives >= 3 && !S.flags.l2) { S.flags.l2 = 1; sayMaybe('Ты не умеешь проигрывать.'); }
+  }
+
+  $('prog').style.width = (r.dur ? clamp(S.ruleT / r.dur, 0, 1) * 100 : 0) + '%';
+  if (r.dur && S.ruleT >= r.dur) nextRule();
+}
+
+/* ---------- input ---------- */
+const keys = {};
+function setRaw(e) {
+  const r = cv.getBoundingClientRect();
+  S.rx = clamp(e.clientX - r.left, 0, W);
+  S.ry = clamp(e.clientY - r.top - (e.pointerType === 'touch' ? 46 : 0), 0, H);
+  applyRaw();
+}
+window.addEventListener('pointermove', setRaw);
+window.addEventListener('pointerdown', e => { if (e.target === cv) { setRaw(e); doPing(); } });
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' && S.mode === 'play') { e.preventDefault(); doPing(); return; }
+  if (/^(Arrow|Key[WASD])/.test(e.code)) {
+    keys[e.code] = true;
+    if (S.mode === 'play' && e.code.indexOf('Arrow') === 0) e.preventDefault();
+  }
+});
+window.addEventListener('keyup', e => {
+  if (e.code === 'Space' && S.mode === 'play') e.preventDefault();
+  delete keys[e.code];
+});
+window.addEventListener('blur', () => { for (const k in keys) delete keys[k]; });
+
+/* ---------- drawing ---------- */
+function pathDiamond(x, y, s) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - s); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s, y);
+  ctx.closePath();
+}
+function pathStar(x, y, R) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? R * .5 : R;
+    if (i) ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); else ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+}
+function drawItem(it) {
+  const a = it.age < .35 ? it.age / .35 : 1, left = it.life - it.age;
+  let alpha = !it.shot && !it.free && left < 1.2 && Math.sin(S.t * 24) > 0 ? .35 : 1;
+  if (S.mode === 'play' && S.rule && S.rule.sonar) {
+    const age = S.clock - it.seen;
+    if (age > .8) return;
+    alpha *= 1 - age / .8 * .85;
+  }
+  ctx.globalAlpha = alpha; ctx.lineWidth = 2; ctx.strokeStyle = C.ink;
+  const s = it.r * a;
+  if (it.kind === 'g') { ctx.fillStyle = C.gold; pathStar(it.x, it.y, s * 1.25); ctx.fill(); ctx.stroke(); }
+  else {
+    const circle = (it.kind === 'c') !== S.swap;
+    ctx.fillStyle = it.kind === 'c' ? C.blue : C.orange;
+    if (circle) { ctx.beginPath(); ctx.arc(it.x, it.y, s, 0, TAU); } else pathDiamond(it.x, it.y, s * 1.18);
+    ctx.fill(); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawBoss(b) {
+  ctx.save(); ctx.translate(b.x, b.y);
+  const hot = b.flash > 0 && Math.sin(S.t * 50) > 0;
+  ctx.fillStyle = hot ? C.orange : C.ink; ctx.fillRect(-26, -22, 52, 44);
+  ctx.fillStyle = C.paper; ctx.fillRect(-15, -10, 11, 11); ctx.fillRect(4, -10, 11, 11); ctx.fillRect(-12, 10, 24, 4);
+  ctx.fillStyle = hot ? C.orange : C.ink;
+  const lx = clamp((S.px - b.x) / 60, -3, 3), ly = clamp((S.py - b.y) / 60, -2, 2);
+  ctx.fillRect(-11 + lx, -6 + ly, 4, 4); ctx.fillRect(8 + lx, -6 + ly, 4, 4);
+  ctx.restore();
+  const w = 11, x0 = b.x - b.max * w / 2;
+  for (let i = 0; i < b.max; i++) {
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 2; ctx.strokeRect(x0 + i * w + 1, b.y + 30, w - 3, 6);
+    if (i < b.hp) { ctx.fillStyle = C.orange; ctx.fillRect(x0 + i * w + 2, b.y + 31, w - 5, 4); }
+  }
+}
+function draw() {
+  const r = S.rule, play = S.mode === 'play';
+  ctx.save();
+  if (S.shake > 0) ctx.translate((rnd() - .5) * S.shake * 22, (rnd() - .5) * S.shake * 22);
+  ctx.fillStyle = C.paper; ctx.fillRect(-20, -20, W + 40, H + 40);
+  ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = 0; x <= W; x += 32) { ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); }
+  for (let y = 0; y <= H; y += 32) { ctx.moveTo(0, y + .5); ctx.lineTo(W, y + .5); }
+  ctx.stroke();
+
+  if (!S.secret) {
+    const c = cornerXY();
+    ctx.fillStyle = C.mark; ctx.font = '600 12px "IBM Plex Mono",monospace'; ctx.textAlign = 'start';
+    ctx.fillText('0', c.x ? W - 17 : 9, c.y ? H - 9 : 21);
+    if (S.cornerT > 0) {
+      ctx.strokeStyle = C.orange; ctx.lineWidth = 4; ctx.beginPath();
+      ctx.arc(c.x ? W - 31 : 31, c.y ? H - 31 : 31, 20, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(S.cornerT / 2.5, 0, 1)); ctx.stroke();
+    }
+  }
+
+  for (const it of S.items) drawItem(it);
+  if (S.boss) drawBoss(S.boss);
+
+  for (const h of S.hunters) {
+    ctx.save(); ctx.translate(h.x, h.y);
+    if (h.warn > 0) {
+      ctx.strokeStyle = C.ink; ctx.lineWidth = 2;
+      if (Math.sin(S.t * 18) > 0) ctx.strokeRect(-12, -12, 24, 24);
+      ctx.globalAlpha = .4; ctx.beginPath(); ctx.arc(0, 0, 14 + h.warn * 18, 0, TAU); ctx.stroke();
+    } else {
+      ctx.rotate(S.t * 2);
+      ctx.fillStyle = C.ink; ctx.fillRect(-12, -12, 24, 24);
+      ctx.fillStyle = C.paper; ctx.fillRect(-4, -4, 8, 8);
+    }
+    ctx.restore();
+  }
+
+  for (const p of S.parts) {
+    ctx.globalAlpha = clamp(p.life * 2.2, 0, 1); ctx.fillStyle = p.col;
+    ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+  }
+  ctx.globalAlpha = 1;
+
+  if (play && S.ping) {
+    const rad = (S.clock - S.ping.t) * 520, mx = Math.hypot(W, H);
+    ctx.globalAlpha = clamp(1 - rad / mx, 0, 1) * .7; ctx.strokeStyle = C.ink; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(S.ping.x, S.ping.y, rad, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+
+  if (play && r && r.dark) {
+    const R = r.dark, g = ctx.createRadialGradient(S.px, S.py, R * .35, S.px, S.py, R);
+    g.addColorStop(0, 'rgba(15,26,58,0)'); g.addColorStop(1, 'rgba(15,26,58,.97)');
+    ctx.fillStyle = g; ctx.fillRect(-20, -20, W + 40, H + 40);
+  }
+
+  if (play && r && r.clone) {
+    ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = C.ink; ctx.lineWidth = 3; ctx.globalAlpha = .8;
+    ctx.beginPath(); ctx.arc(S.cx, S.cy, S.pr + 1, 0, TAU); ctx.stroke();
+    ctx.restore();
+  }
+  if (!(S.inv > 0 && Math.sin(S.t * 40) > 0)) {
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(S.px, S.py, S.pr + 1, 0, TAU); ctx.stroke();
+    ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(S.px, S.py, 3.5, 0, TAU); ctx.fill();
+  }
+  if (play && S.shield > 0 && (S.shield > 1.5 || Math.sin(S.t * 20) > 0)) {
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(S.px, S.py, S.pr + 8, 0, TAU); ctx.stroke();
+  }
+  if (play && r && r.still) {
+    ctx.strokeStyle = C.orange; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.arc(S.px, S.py, 17, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(S.stillAcc / .5, 0, 1)); ctx.stroke();
+  }
+
+  ctx.font = '600 14px "IBM Plex Mono",monospace'; ctx.textAlign = 'center';
+  const dark = play && r && r.dark;
+  for (const p of S.pops) {
+    ctx.globalAlpha = clamp(p.life * 2, 0, 1);
+    ctx.fillStyle = dark ? C.paper : C.ink;
+    ctx.fillText(p.txt, p.x, p.y);
+  }
+  ctx.globalAlpha = 1;
+  if (play) {
+    const eff = [];
+    if (S.slow > 0) eff.push('замедление ' + Math.ceil(S.slow) + 'с');
+    if (S.shield > 0) eff.push('щит ' + Math.ceil(S.shield) + 'с');
+    if (S.dbl > 0) eff.push('×2 ' + Math.ceil(S.dbl) + 'с');
+    if (eff.length) { ctx.font = '600 12px "IBM Plex Mono",monospace'; ctx.fillStyle = dark ? C.paper : C.ink; ctx.fillText(eff.join('   '), W / 2, H - 10); }
+  }
+  ctx.textAlign = 'start';
+  ctx.restore();
+}
+
+/* ---------- rule flow ---------- */
+function startRule(i) {
+  S.ruleIdx = i; S.rule = S.rules[i]; S.ruleT = 0;
+  const r = S.rule;
+  S.items.length = 0; S.hunters.length = 0; S.boss = null; S.ping = null; S.hist.length = 0;
+  S.spawnT = .3; S.stillAcc = 0; S.moveBad = 0; S.flags = {};
+  S.slow = 0; S.dbl = 0; S.shield = 0; S.pr = 10; S.vx = 0; S.vy = 0; S.combo = 0;
+  S.flipState = false; S.flipT = r.flipGap || 4;
+  S.log.push({ n: i + 1, text: ruleText(r), touches: 0, good: 0, bad: 0 });
+  setHeader(i + 1, ruleText(r)); flashBar(); sfx.rule();
+  applyRaw();
+  $('prog').style.width = '0%';
+  if (r.crash) { startCrash(); return; }
+  if (r.choice) { startChoice(); return; }
+  beginPlay();
+  let line = r.lines.length ? fill(pick(r.lines)) : '';
+  if (r.mutWord) line += ' Мутация: ' + r.mutWord + '.';
+  say(line);
+}
+function beginPlay() {
+  S.mode = 'play';
+  const r = S.rule;
+  for (let k = 0; k < (r.hunters || 0); k++) spawnHunter(k);
+  if (r.boss) S.boss = { x: W / 2, y: 52, hp: r.hp, max: r.hp, flash: 0, shotT: 1.8 };
+}
+function nextRule() {
+  const n = S.ruleIdx + 1;
+  if (n >= S.rules.length) end('survived'); else startRule(n);
+}
+
+/* ---------- fake crash ---------- */
+let crash = null;
+function barRun(ms, cb) {
+  const bar = $('cBar'), fillEl = bar.firstElementChild;
+  $('cBtns').hidden = true; bar.hidden = false;
+  fillEl.style.transition = 'none'; fillEl.style.width = '0%';
+  void fillEl.offsetWidth;
+  fillEl.style.transition = 'width ' + ms + 'ms linear'; fillEl.style.width = '100%';
+  setTimeout(() => { bar.hidden = true; cb(); }, ms);
+}
+function startCrash() {
+  S.mode = 'crash'; sfx.crash(); S.shake = .5;
+  crash = { waits: 0, dodges: 0, ox: 0, oy: 0, busy: false, lastDodge: 0 };
+  $('cMsg').textContent = 'Программа перестала отвечать.';
+  $('cSub').textContent = 'Закрыть её или подождать? Код: ПРАВИЛО_' + (S.ruleIdx + 1);
+  $('cBar').hidden = true; $('cBtns').hidden = false;
+  $('cClose').style.transform = 'none';
+  $('sCrash').hidden = false;
+  say('');
+}
+function dodge() {
+  const b = $('cClose'), ar = arena.getBoundingClientRect();
+  b.style.transition = 'none'; b.style.transform = 'none';
+  const r = b.getBoundingClientRect();
+  b.style.transform = 'translate(' + crash.ox + 'px,' + crash.oy + 'px)';
+  void b.offsetWidth; b.style.transition = '';
+  const minX = ar.left + 10 - r.left, maxX = ar.right - 10 - r.right;
+  const minY = ar.top + 10 - r.top, maxY = ar.bottom - 10 - r.bottom;
+  let nx = 0, ny = 0;
+  for (let t = 0; t < 14; t++) {
+    nx = minX + rnd() * Math.max(0, maxX - minX);
+    ny = minY + rnd() * Math.max(0, maxY - minY);
+    if (Math.hypot(nx - crash.ox, ny - crash.oy) > 120) break;
+  }
+  crash.ox = nx; crash.oy = ny;
+  b.style.transform = 'translate(' + nx + 'px,' + ny + 'px)';
+  crash.dodges++; S.closeTries++; sfx.dodge();
+  $('cSub').textContent = crash.dodges >= 4 ? 'Кнопка устала. Жми.' : 'Кнопка «Закрыть программу» тебя боится.';
+}
+function finishCrash(msg) {
+  S.log[S.log.length - 1].touches = S.closeTries;
+  setTimeout(() => {
+    $('sCrash').hidden = true;
+    startRule(S.ruleIdx + 1);
+    say(msg);
+  }, 1300);
+}
+function tryDodge() {
+  if (S.mode !== 'crash' || !crash || crash.busy || crash.dodges >= 4) return;
+  const now = performance.now();
+  if (now - crash.lastDodge < 350) return;
+  crash.lastDodge = now; dodge();
+}
+$('cClose').addEventListener('pointerenter', tryDodge);
+$('cClose').addEventListener('pointermove', tryDodge);
+$('cClose').addEventListener('click', () => {
+  if (S.mode !== 'crash' || !crash || crash.busy) return;
+  if (crash.dodges < 4) { crash.lastDodge = performance.now(); dodge(); return; }
+  crash.busy = true; S.closeTries++;
+  $('cMsg').textContent = 'Закрываю…'; $('cSub').textContent = '';
+  barRun(1400, () => {
+    $('cMsg').textContent = 'Шутка. Эта программа не закрывается.';
+    $('cSub').textContent = 'Попыток закрыть: ' + S.closeTries;
+    finishCrash('Попыток закрыть: ' + S.closeTries + '. Продолжаем.');
+  });
+});
+$('cWait').addEventListener('click', () => {
+  if (S.mode !== 'crash' || !crash || crash.busy) return;
+  crash.busy = true; crash.waits++;
+  $('cMsg').textContent = 'Ожидание ответа…'; $('cSub').textContent = '';
+  barRun(2000, () => {
+    crash.busy = false;
+    $('cBtns').hidden = false;
+    if (crash.waits >= 2) {
+      $('cBtns').hidden = true;
+      $('cMsg').textContent = 'Ответ получен. Спасибо за терпение.';
+      $('cSub').textContent = 'Бонус: +5';
+      addScore(5);
+      finishCrash('Терпение — тоже правило. Продолжаем.');
+    } else {
+      $('cMsg').textContent = 'Всё ещё не отвечает.';
+      $('cSub').textContent = 'Подождёшь ещё?';
+    }
+  });
+});
+
+/* ---------- fake choice ---------- */
+function startChoice() {
+  S.mode = 'choice'; say('');
+  $('sChoice').querySelector('h2').textContent = 'Правило ' + (S.ruleIdx + 1) + '. Выбери правило сам.';
+  $('sChoice').hidden = false;
+  const b = $('sChoice').querySelector('button'); if (b) b.focus();
+}
+document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
+  if (S.mode !== 'choice') return;
+  S.picked = +b.dataset.pick;
+  $('sChoice').hidden = true;
+  setHeader(S.ruleIdx + 1, 'Ты выбрал №' + S.picked + '. Включено всё сразу.');
+  if (S.lives < 3) { S.lives++; updateLives(); }
+  beginPlay();
+  say('Ты выбрал №' + S.picked + '. Все три включены. Это был не выбор.');
+}));
+
+/* ---------- end ---------- */
+function plural(n, a, b, c) {
+  const m = n % 100, d = n % 10;
+  return n + ' ' + (m > 10 && m < 20 ? c : d === 1 ? a : d >= 2 && d <= 4 ? b : c);
+}
+function getBest() { try { return +localStorage.getItem('rules-best') || 0; } catch (e) { return 0; } }
+function setBest(v) { try { localStorage.setItem('rules-best', String(v)); } catch (e) {} }
+function showBest() { const b = getBest(); $('best').textContent = b ? 'Рекорд: ' + b : ''; }
+function end(kind) {
+  if (S.mode === 'over') return;
+  S.mode = 'over'; S.endKind = kind;
+  S.items.length = 0; S.hunters.length = 0; S.boss = null; S.ping = null;
+  if (kind === 'win') { S.score += 100; setScore(); sfx.win(); } else sfx.lose();
+  burst(S.px, S.py, kind === 'win' ? 'c' : 'x', 30); S.shake = .4;
+  setTimeout(showOver, kind === 'win' ? 900 : 700);
+}
+function showOver() {
+  if (S.mode !== 'over') return;
+  const k = S.endKind, N = S.rules.length;
+  const T = {
+    dead: ['Конец', 'Ты не дожил до правила ' + N + '. Там было интереснее.'],
+    win: ['Победа', 'Ты проиграл по всем правилам. Это и была победа. Бонус: +100.'],
+    survived: ['Поражение', 'Ты выжил. Правило ' + N + ' требовало обратного.']
+  }[k];
+  $('rTitle').textContent = T[0]; $('rLine').textContent = T[1];
+  $('rScore').textContent = 'Очки: ' + S.score;
+  const rows = $('rRows'); rows.textContent = '';
+  const add = (n, text, v) => {
+    const tr = document.createElement('tr');
+    [n, text, v].forEach(x => { const td = document.createElement('td'); td.textContent = x; tr.appendChild(td); });
+    rows.appendChild(tr);
+  };
+  add('0', 'Секретное правило (' + CORNERS[S.corner] + ' угол)', S.secret ? 'найдено' : '—');
+  S.log.forEach(L => add(L.n, L.text, L.touches));
+  const best = getBest();
+  if (S.score > best) { setBest(S.score); $('rBest').textContent = best ? 'Новый рекорд.' : ''; }
+  else $('rBest').textContent = 'Рекорд: ' + best;
+  const tw = [];
+  tw.push(S.secret ? 'Правило 0 нашёл ты. Таких мало.' : 'Было правило 0. ' + CORNERS[S.corner][0].toUpperCase() + CORNERS[S.corner].slice(1) + ' угол, 2,5 секунды. Ты не заметил.');
+  if (S.gift) tw.push('Жизнь у голоса ты выпросил.');
+  if (S.closeTries > 0) tw.push('Закрыть меня ты пытался ' + plural(S.closeTries, 'раз', 'раза', 'раз') + '.');
+  tw.push('В следующий раз всё будет иначе.');
+  $('rTwist').textContent = tw.join(' ');
+  showBest();
+  $('sOver').hidden = false;
+  $('bAgain').focus();
+}
+
+/* ---------- start ---------- */
+function startGame() {
+  audioInit();
+  makeRun();
+  Object.assign(S, {
+    mode: 'play', ruleIdx: 0, rule: null, ruleT: 0, clock: 0, lives: 3, score: 0, inv: 0, shake: 0,
+    items: [], hunters: [], parts: [], pops: [], boss: null, vx: 0, vy: 0, pr: 10, hist: [],
+    spd: 0, moveBad: 0, stillAcc: 0, cornerT: 0, secret: false, closeTries: 0, picked: 0, log: [], flags: {},
+    hitOnce: false, endKind: '', combo: 0, lastGood: -9, gift: false, voiceClicks: 0,
+    slow: 0, shield: 0, dbl: 0, ping: null, pingId: 0, lastPing: -9, flipState: false, flipT: 0
+  });
+  S.px = S.tx = S.rx = W / 2; S.py = S.ty = S.ry = H / 2;
+  setScore(); updateLives();
+  $('sMenu').hidden = true; $('sOver').hidden = true;
+  startRule(0);
+}
+$('bStart').addEventListener('click', startGame);
+$('bAgain').addEventListener('click', startGame);
+const whoTag = document.querySelector('#voice .who');
+whoTag.style.cursor = 'pointer';
+whoTag.addEventListener('click', () => {
+  const n = ++S.voiceClicks;
+  if (n === 2) say('Не трогай.');
+  else if (n === 4) say('Я сказал, не трогай.');
+  else if (n === 6) say('Ладно, ладно. Хватит.');
+  else if (n >= 8 && n % 2 === 0) {
+    if (S.mode === 'play' && !S.gift) {
+      S.gift = true; S.lives = Math.min(4, S.lives + 1); updateLives(); sfx.secret();
+      say('Держи жизнь. И отстань.');
+    } else say(S.gift ? 'Больше ничего нет.' : 'Сначала начни играть.');
+  }
+});
+$('bMute').addEventListener('click', () => {
+  muted = !muted;
+  if (master) master.gain.value = muted ? 0 : 0.14;
+  $('bMute').textContent = 'звук: ' + (muted ? 'выкл' : 'вкл');
+  $('bMute').blur();
+});
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; S.t += dt;
+  if (S.mode === 'play') update(dt);
+  updateFx(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+if (window.ResizeObserver) new ResizeObserver(resize).observe(arena); else window.addEventListener('resize', resize);
+resize();
+S.px = S.tx = S.rx = W / 2; S.py = S.ty = S.ry = H / 2;
+updateLives(); showBest();
+requestAnimationFrame(frame);
+window.__rules = { S, POOL, startGame, startRule, update, end, makeRun };
+})();
+</script>
+</body>
+</html>
